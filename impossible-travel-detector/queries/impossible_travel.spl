@@ -1,0 +1,16 @@
+# Impossible Travel Detector - final detection search (Splunk SPL)
+# Index: auth_logs | Fields: timestamp, user, src_ip, city, country, lat, lon, status
+
+index=auth_logs status=success
+| sort 0 user _time
+| streamstats current=f window=1 last(_time) as prev_time last(lat) as prev_lat last(lon) as prev_lon last(city) as prev_city by user
+| where isnotnull(prev_time)
+| eval hours=(_time-prev_time)/3600
+| eval rad=pi()/180
+| eval a=pow(sin((lat-prev_lat)*rad/2),2)+cos(prev_lat*rad)*cos(lat*rad)*pow(sin((lon-prev_lon)*rad/2),2)
+| eval distance_km=round(12742*asin(sqrt(a)),0)
+| eval speed_kmh=if(hours>0, round(distance_km/hours,0), null())
+| where distance_km>100 AND speed_kmh>900
+| eval risk=case(speed_kmh>=20000,"CRITICAL", speed_kmh>=5000,"HIGH", true(),"MEDIUM")
+| table _time user prev_city city distance_km hours speed_kmh risk
+| sort - speed_kmh
